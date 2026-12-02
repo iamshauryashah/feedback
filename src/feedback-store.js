@@ -2,6 +2,23 @@
 // Only the Worker calls this object through its binding.
 const STATUSES = ['Inbox', 'Planned', 'In Progress', 'Done', 'Not Planned'];
 
+const CODE_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
+function makeCode(length) {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, n => CODE_ALPHABET[n % CODE_ALPHABET.length]).join('');
+}
+function assignCode(used) {
+  for (let length = 4; length <= 12; length++) {
+    for (let attempt = 0; attempt < 64; attempt++) {
+      const code = makeCode(length);
+      if (!used.has(code)) { used.add(code); return code; }
+    }
+  }
+  throw new Error('Unable to allocate a feedback ticket reference');
+}
+
+
 export class FeedbackStore {
   constructor(ctx, env) {
     this.ctx = ctx;
@@ -16,6 +33,20 @@ export class FeedbackStore {
       updated_at TEXT NOT NULL
     )`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS feedback_recent ON feedback(created_at DESC)');
+    // Upgrade the existing database in place; keep UUIDs and every prior field.
+    const columns = this.sql.exec('PRAGMA table_info(feedback)').toArray();
+    if (!columns.some(column => column.name === 'short_id')) {
+      this.sql.exec('ALTER TABLE feedback ADD COLUMN short_id TEXT');
+    }
+    const rows = this.sql.exec('SELECT id, short_id FROM feedback ORDER BY created_at ASC, id ASC').toArray();
+    const used = new Set(rows.filter(row => row.short_id).map(row => row.short_id));
+    for (const row of rows) {
+      if (!row.short_id) {
+        this.sql.exec('UPDATE feedback SET short_id=? WHERE id=? AND short_id IS NULL', assignCode(used), row.id);
+      }
+    }
+    this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS feedback_short_id_unique ON feedback(short_id)');
+
     this.sql.exec(`CREATE TABLE IF NOT EXISTS rate_limits (
       key TEXT PRIMARY KEY,
       count INTEGER NOT NULL,
@@ -33,8 +64,8 @@ export class FeedbackStore {
 
     if (url.pathname === '/list') {
       const fields = body.admin
-        ? 'id,message,email,site,status,created_at,updated_at'
-        : 'id,message,site,status,created_at,updated_at';
+        ? 'id,short_id,message,email,site,status,created_at,updated_at'
+        : 'id,short_id,message,site,status,created_at,updated_at';
       const items = this.sql.exec(`SELECT ${fields} FROM feedback ORDER BY created_at DESC LIMIT 500`).toArray();
       return Response.json({ items });
     }
@@ -48,7 +79,7 @@ export class FeedbackStore {
       }
       const total = this.sql.exec("SELECT count(*) AS n FROM feedback WHERE status = 'Inbox'").toArray()[0].n;
       const items = this.sql.exec(
-        "SELECT id,message,site,status,created_at,updated_at FROM feedback WHERE status = 'Inbox' ORDER BY created_at ASC,id ASC LIMIT ? OFFSET ?",
+        "SELECT id,short_id,message,site,status,created_at,updated_at FROM feedback WHERE status = 'Inbox' ORDER BY created_at ASC,id ASC LIMIT ? OFFSET ?",
         limit, offset
       ).toArray();
       return Response.json({ items, total });
@@ -66,11 +97,24 @@ export class FeedbackStore {
       const total = all
         ? this.sql.exec('SELECT count(*) AS n FROM feedback').toArray()[0].n
         : this.sql.exec('SELECT count(*) AS n FROM feedback WHERE status=?', status).toArray()[0].n;
-      const fields = 'id,message,site,status,created_at,updated_at';
+      const fields = 'id,short_id,message,site,status,created_at,updated_at';
       const items = all
         ? this.sql.exec(`SELECT ${fields} FROM feedback ORDER BY created_at ASC,id ASC LIMIT ? OFFSET ?`, limit, offset).toArray()
         : this.sql.exec(`SELECT ${fields} FROM feedback WHERE status=? ORDER BY created_at ASC,id ASC LIMIT ? OFFSET ?`, status, limit, offset).toArray();
       return Response.json({ items, total });
+    }
+
+    // Read-only lookup by a public reference; private email stays excluded.
+    if (url.pathname === '/lookup') {
+      const code = body.short_id;
+      if (typeof code !== 'string' || !/^[a-z0-9]{4,12}$/.test(code)) {
+        return Response.json({ error: 'Invalid ticket reference' }, { status: 400 });
+      }
+      const item = this.sql.exec(
+        'SELECT id,short_id,message,site,status,created_at,updated_at FROM feedback WHERE short_id=? LIMIT 1',
+        code
+      ).toArray()[0] ?? null;
+      return Response.json({ item });
     }
 
     if (url.pathname === '/throttle') {
@@ -96,9 +140,11 @@ export class FeedbackStore {
           typeof site !== 'string' || typeof now !== 'string') {
         return Response.json({ error: 'Invalid record' }, { status: 400 });
       }
-      this.sql.exec('INSERT INTO feedback(id,message,email,site,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',
-        id, message, email, site, 'Inbox', now, now);
-      return Response.json({ ok: true, id });
+      const used = new Set(this.sql.exec('SELECT short_id FROM feedback').toArray().map(row => row.short_id).filter(Boolean));
+      const shortId = assignCode(used);
+      this.sql.exec('INSERT INTO feedback(id,short_id,message,email,site,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',
+        id, shortId, message, email, site, 'Inbox', now, now);
+      return Response.json({ ok: true, id, short_id: shortId });
     }
 
     if (url.pathname === '/update') {
