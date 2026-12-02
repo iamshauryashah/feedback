@@ -44,6 +44,22 @@ To add the widget to other websites later, include:
 <script defer src="https://feedback.shauryaswebsites.com/widget.js"></script>
 ```
 
+## Human-readable ticket references
+
+Each Feedback card displays a compact, copyable permanent reference, e.g.
+`feedback#ab12`. New and existing Feedback rows receive a unique lowercase
+alphanumeric `short_id` starting at four characters. The generator automatically
+increases its length if a unique four-character reference cannot be allocated.
+Existing UUIDs are preserved for administrative updates.
+
+- The board's public `GET /api/feedback` includes `short_id` on every card.
+- `GET /api/feedback/ref/ab12` resolves the exact ticket by reference and returns
+  public fields only: UUID, short ID, message, site, status and timestamps.
+  It **never** returns the submitter's email.
+- The shared MCP's `get_feedback_by_reference` tool accepts `feedback#ab12`
+  (case-insensitive) to resolve a ticket with no guessing.
+- Card IDs remain stable when moving between board columns.
+
 ## Admin
 
 Sign in through the existing account widget (served by `auth.shauryaswebsites.com`), using a platform account with `isAdmin: true`. On the Feedback board, your authenticated session automatically enables drag-and-drop, the status dropdown, and private email visibility. Non-admins can view the public board and submit feedback, but never receive email fields from its listing API. There is no separate Feedback admin login.
