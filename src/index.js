@@ -71,6 +71,12 @@ async function api(request,env,url) {
     const rows=await store(env,'list',{admin:isAdmin});
     return json({items:rows.items,admin:isAdmin},200,ch);
   }
+  // Public, email-free exact ticket lookup. Supports feedback#ab12 references.
+  const shortLookup=path.match(/^\/api\/feedback\/ref\/([a-z0-9]{4,12})$/i);
+  if(shortLookup&&request.method==='GET') {
+    const result=await store(env,'lookup',{short_id:shortLookup[1].toLowerCase()});
+    return result.item ? json({item:result.item},200,ch) : err('Feedback ticket not found',404,ch);
+  }
   if(path==='/api/feedback' && request.method==='POST') {
     if(!origin)return err('Submissions are only accepted from Shaurya websites',403,ch);
     if(!(request.headers.get('content-type')||'').toLowerCase().startsWith('application/json'))return err('Expected JSON',415,ch);
@@ -85,8 +91,8 @@ async function api(request,env,url) {
     const throttle=await checkThrottle(env,ip(request)+':'+origin,'feedback');
     if(!throttle.allowed)return err('Please wait before sending another suggestion',429,{...ch,'retry-after':String(throttle.retryAfter)});
     const id=crypto.randomUUID(), now=new Date().toISOString(),site=new URL(origin).hostname;
-    await store(env,'submit',{id,message,email,site,now});
-    return json({ok:true,id},201,ch);
+    const created=await store(env,'submit',{id,message,email,site,now});
+    return json({ok:true,id,short_id:created.short_id},201,ch);
   }
   const match=path.match(/^\/api\/feedback\/([0-9a-f-]{36})$/);
   if(match&&request.method==='PATCH') {
