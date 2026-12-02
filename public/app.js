@@ -32,7 +32,23 @@ async function load(){
     const ticket=make('button','ticket-id',reference);
     ticket.type='button';ticket.title='Copy ticket reference';ticket.setAttribute('aria-label','Copy '+reference);
     ticket.onclick=async()=>{try{await navigator.clipboard.writeText(reference);ticket.textContent='✓ Copied '+reference;setTimeout(()=>{ticket.textContent=reference},1800);}catch{ticket.textContent=reference;}};
-    ticketRow.append(ticket);card.append(ticketRow);
+    const copyMessage=make('button','copy-message');
+    copyMessage.type='button';copyMessage.title='Copy feedback content';
+    copyMessage.setAttribute('aria-label','Copy feedback content from '+reference);
+    copyMessage.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+    const copyIcon=copyMessage.innerHTML;
+    copyMessage.onclick=async e=>{
+      e.stopPropagation();
+      try {
+        await navigator.clipboard.writeText(item.message);
+        copyMessage.textContent='✓';copyMessage.classList.add('copied');
+        copyMessage.title='Feedback copied';
+        setTimeout(()=>{copyMessage.innerHTML=copyIcon;copyMessage.classList.remove('copied');copyMessage.title='Copy feedback content';},1800);
+      } catch {
+        copyMessage.title='Unable to copy feedback';
+      }
+    };
+    ticketRow.append(ticket,copyMessage);card.append(ticketRow);
     card.append(make('p','message',item.message));
     const meta=make('div','card-meta');meta.append(make('span','site',item.site.replace('.shauryaswebsites.com','')));
     const date=new Date(item.created_at);meta.append(make('time','',isNaN(date)?'':date.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})));card.append(meta);
