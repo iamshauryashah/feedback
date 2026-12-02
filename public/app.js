@@ -27,6 +27,12 @@ async function load(){
    items.forEach(item=>{
     const card=make('article','feedback-card');
     if(isAdmin){card.draggable=true;card.ondragstart=e=>e.dataTransfer.setData('text/plain',item.id);}
+    const ticketRow=make('div','ticket-row');
+    const reference='feedback#'+item.short_id;
+    const ticket=make('button','ticket-id',reference);
+    ticket.type='button';ticket.title='Copy ticket reference';ticket.setAttribute('aria-label','Copy '+reference);
+    ticket.onclick=async()=>{try{await navigator.clipboard.writeText(reference);ticket.textContent='✓ Copied '+reference;setTimeout(()=>{ticket.textContent=reference},1800);}catch{ticket.textContent=reference;}};
+    ticketRow.append(ticket);card.append(ticketRow);
     card.append(make('p','message',item.message));
     const meta=make('div','card-meta');meta.append(make('span','site',item.site.replace('.shauryaswebsites.com','')));
     const date=new Date(item.created_at);meta.append(make('time','',isNaN(date)?'':date.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})));card.append(meta);
