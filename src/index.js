@@ -1,4 +1,5 @@
 export { FeedbackStore } from './feedback-store.js';
+import { pageAccess } from './page-access.js';
 const STATES = ['Inbox', 'Planned', 'In Progress', 'Done', 'Not Planned'];
 const encoder = new TextEncoder();
 const headers = {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'};
@@ -117,6 +118,15 @@ export default {
   async fetch(request,env) {
     const url=new URL(request.url);
     try {
+      // Embedded feedback submission is a shared platform capability, even if
+      // viewing the Feedback board is restricted by Page Access.
+      // The shared widget script must remain public on all host websites.
+      const sharedWidget=url.pathname==='/widget.js';
+      const publicSubmission=url.pathname==='/api/feedback'&&request.method==='POST';
+      if(!sharedWidget&&!publicSubmission){
+        const denied=await pageAccess(request,env);
+        if(denied)return denied;
+      }
       if(url.pathname.startsWith('/api/'))return await api(request,env,url);
       return env.ASSETS.fetch(request);
     } catch(e) {
